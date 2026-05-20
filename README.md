@@ -49,3 +49,5 @@ To know all the available commands run
 ```
 devops --help
 ```
+
+Full generated command reference: [docs/cli](docs/cli/README.md).

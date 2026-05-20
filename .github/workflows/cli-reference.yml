@@ -1,0 +1,96 @@
+name: CLI Reference
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [ '*' ]
+    paths:
+      - '.github/workflows/cli-reference.yml'
+      - 'DevOpsCLI/**'
+      - 'DevOps.Client/**'
+      - 'docs/cli/**'
+      - 'Directory.Build.props'
+      - 'Jmelosegui.DevOpsCLI.sln'
+      - 'README.md'
+      - 'version.json'
+  pull_request:
+    branches: [ master ]
+    paths:
+      - '.github/workflows/cli-reference.yml'
+      - 'DevOpsCLI/**'
+      - 'DevOps.Client/**'
+      - 'docs/cli/**'
+      - 'Directory.Build.props'
+      - 'Jmelosegui.DevOpsCLI.sln'
+      - 'README.md'
+      - 'version.json'
+
+jobs:
+  reference:
+    runs-on: ubuntu-latest
+
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          fetch-depth: 0
+
+      - name: Setup dotnet
+        uses: actions/setup-dotnet@v5
+        with:
+          dotnet-version: |
+            6.0.x
+            8.0.x
+
+      - name: Install InSpectra
+        run: dotnet tool update --global InSpectra.Gen --version 0.0.164 --add-source https://api.nuget.org/v3/index.json
+
+      - name: Restore
+        run: dotnet restore Jmelosegui.DevOpsCLI.sln
+
+      - name: Build
+        run: dotnet build Jmelosegui.DevOpsCLI.sln --configuration Release --no-restore
+
+      - name: Generate OpenCLI
+        run: >
+          inspectra generate dotnet DevOpsCLI/Jmelosegui.DevOpsCLI.csproj
+          --out "$RUNNER_TEMP/devops.opencli.json"
+          --overwrite
+          --configuration Release
+          --framework net6.0
+          --opencli-mode help
+          --command devops
+          --no-restore
+          --timeout 180
+
+      - name: Render Markdown
+        run: >
+          inspectra render file markdown "$RUNNER_TEMP/devops.opencli.json"
+          --layout hybrid
+          --split-depth 2
+          --out-dir docs/cli
+          --overwrite
+          --title "devops CLI"
+          --command-prefix devops
+
+      - name: Normalize dynamic version
+        run: |
+          sed -i -E 's/^- Version: `[^`]+`$/- Version: generated from source/' docs/cli/README.md
+
+      - name: Verify generated reference is current
+        run: git diff --exit-code -- docs/cli
+
+      - name: Render HTML artifact
+        run: >
+          inspectra render file html "$RUNNER_TEMP/devops.opencli.json"
+          --out-dir "$RUNNER_TEMP/devops-cli-reference"
+          --overwrite
+          --single-file
+          --compression-level 2
+          --title "devops CLI"
+          --command-prefix devops
+
+      - name: Upload HTML reference
+        uses: actions/upload-artifact@v7
+        with:
+          name: devops-cli-reference
+          path: ${{ runner.temp }}/devops-cli-reference/index.html
